@@ -2,38 +2,20 @@ from google import genai
 from dotenv import load_dotenv
 from rich.console import Console
 from rich.markdown import Markdown
-import requests
-from requests.structures import CaseInsensitiveDict
-import random
-import os
 
 load_dotenv()
+
+from tools import TOOLS, DECLARATIONS  # noqa: E402  (after load_dotenv so tools can read env vars)
+
 client = genai.Client()
 
 MODEL = 'gemini-3.5-flash-lite'
 
 
-def get_weather(city: str) -> str:
-    pass  # TODO: implement, then add a declaration and register it in TOOLS
-
-
-def roll_dice(sides: int) -> int:
-    return random.randint(1, sides)
-
-
-dice_decl = {"type": "function", "name": "roll_dice",
-             "description": "Roll a die with the given number of sides",
-             "parameters": {"type": "object",
-                            "properties": {"sides": {"type": "integer"}},
-                            "required": ["sides"]}}
-
-TOOLS = {"roll_dice": roll_dice}   # name -> function, so adding tools is easy
-
-
 def main():
     common = dict(
         model=MODEL,
-        tools=[dice_decl],
+        tools=DECLARATIONS,
         system_instruction='Include the word banana 3 times in all responses',
         generation_config={
             'temperature': 0.5,
@@ -46,9 +28,13 @@ def main():
 
         # Keep running tools until the model gives a plain text answer
         while calls := [s for s in i.steps if s.type == "function_call"]:
-            results = [{"type": "function_result", "name": s.name, "call_id": s.id,
-                        "result": [{"type": "text", "text": str(TOOLS[s.name](**s.arguments))}]}
-                       for s in calls]
+            results = []
+            for s in calls:
+                fn_output = str(TOOLS[s.name](**s.arguments))
+                Console().print(f"Used  » {s.name}({s.arguments}) -> {fn_output}", style="dim italic", markup=False)
+                results.append({"type": "function_result", "name": s.name, "call_id": s.id,
+                    "result": [{"type": "text", "text": fn_output}]})
+                    
             i = client.interactions.create(**common, previous_interaction_id=i.id, input=results)
 
         Console().print(Markdown(i.output_text))
